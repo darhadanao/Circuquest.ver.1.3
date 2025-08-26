@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>レベル選択</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1 class="hud-title" id="heading">レベル選択</h1>
+    
+    <div class="card" style="margin-top:8px;">
+      <div class="level-row">
+        <button class="btn level-btn" data-level="beginner">
+          <span class="level-name">初級</span>
+          <span class="level-progress" data-level="beginner">0/0</span>
+        </button>
+        <button class="btn level-btn" data-level="intermediate">
+          <span class="level-name">中級</span>
+          <span class="level-progress" data-level="intermediate">0/0</span>
+        </button>
+        <button class="btn level-btn" data-level="advanced">
+          <span class="level-name">上級</span>
+          <span class="level-progress" data-level="advanced">0/0</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="center" style="margin:16px 0 8px;">
+      <button class="btn" id="openSheet">出題設定</button>
+    </div>
+
+    <!-- ボトムシート -->
+    <div id="sheet" class="sheet hidden" aria-hidden="true">
+      <div class="sheet__inner card">
+        <h3 class="title-sm" style="margin-bottom:12px">出題設定</h3>
+        <div style="display:grid;gap:12px">
+          <div>
+            <div class="sub" style="margin-bottom:6px">モード</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <button class="btn mode" data-mode="normal" id="modeNormal">通常</button>
+              <button class="btn mode" data-mode="review" id="modeReview">間違いのみ</button>
+            </div>
+          </div>
+          <div>
+            <div class="sub" style="margin-bottom:6px">出題数</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+              <button class="btn count" data-count="10">10</button>
+              <button class="btn count" data-count="20">20</button>
+              <button class="btn count" data-count="30">30</button>
+              <button class="btn count" data-count="50">50</button>
+            </div>
+          </div>
+          <div class="summary" id="settingSummary">モード：通常 / 出題数：10</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <button class="btn" id="saveSheet">保存する</button>
+            <button class="btn" id="applySheet">この設定で開始</button>
+          </div>
+          <button class="btn" id="closeSheet" style="background:#1a1e44">閉じる</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./scripts/xp.js"></script>
+  <script>
+
+    // --- 定数/状態 ---
+    const p = new URLSearchParams(location.search);
+    const cat = p.get('category') || 'marketing';
+    const jp = {marketing:'マーケティング', sales:'新規事業', dx:'DX'};
+    document.getElementById('heading').textContent = jp[cat] + ' - レベル選択';
+
+    const SHEET = document.getElementById('sheet');
+    const summaryEl = document.getElementById('settingSummary');
+
+    // 設定の保持（カテゴリ単位）
+    const settings = loadSettings();
+    const def = settings[cat] || { mode: 'normal', count: 10, lastLevel: 'beginner' };
+
+    // --- 進捗データの取得と表示 ---
+    console.log('Initializing level selection page...');
+    console.log('Category:', cat);
+    console.log('Settings loaded:', settings);
+    console.log('Default settings:', def);
+    
+    updateProgressDisplay();
+    
+    // --- 初期ハイライト反映 ---
+    applyHighlight();
+
+    // 進捗データを取得して表示
+    function updateProgressDisplay() {
+      // 各レベルの問題数を定義
+      const questionCounts = {
+        'marketing': { beginner: 50, intermediate: 50, advanced: 50 },
+        'sales': { beginner: 50, intermediate: 50, advanced: 50 },
+        'dx': { beginner: 50, intermediate: 50, advanced: 50 }
+      };
+      
+      // 正解データを取得
+      const correctAnswers = JSON.parse(localStorage.getItem('cq.correctAnswers') || '{}');
+      
+      const levels = ['beginner', 'intermediate', 'advanced'];
+      levels.forEach(level => {
+        const levelKey = `${cat}|${level}`;
+        const totalQuestions = questionCounts[cat]?.[level] || 50;
+        
+        // 正解数を取得
+        const correctCount = correctAnswers[levelKey]?.length || 0;
+        
+        // 進捗表示を更新
+        const progressEl = document.querySelector(`[data-level="${level}"] .level-progress`);
+        if (progressEl) {
+          progressEl.textContent = `${correctCount}/${totalQuestions}`;
+        }
+      });
+    }
+
+    function applyHighlight(){
+      document.querySelectorAll('.btn.mode').forEach(b=>b.classList.toggle('is-selected', b.dataset.mode === def.mode));
+      document.querySelectorAll('.btn.count').forEach(b=>b.classList.toggle('is-selected', parseInt(b.dataset.count,10) === def.count));
+      summaryEl.textContent = `モード：${def.mode === 'review' ? '間違いのみ' : '通常'} / 出題数：${def.count}`;
+    }
+
+    // レベルボタン（押下で即開始＋保存済み設定適用）
+    document.querySelectorAll('.btn[data-level]').forEach(b => {
+      b.addEventListener('click', () => {
+        console.log('Level button clicked:', b.dataset.level);
+        console.log('Functions available:', { loadSettings: typeof loadSettings, saveSettings: typeof saveSettings });
+        
+        const s = loadSettings(); 
+        s[cat] = { ...def, lastLevel: b.dataset.level }; 
+        saveSettings(s);
+        localStorage.setItem('cq.lastCat', cat);
+        localStorage.setItem('cq.lastLevel', b.dataset.level);
+
+        const u = new URL('./quiz.html', location.href);
+        u.searchParams.set('category', cat);
+        u.searchParams.set('level', b.dataset.level);
+        u.searchParams.set('mode', def.mode);
+        u.searchParams.set('count', String(def.count));
+        console.log('Navigating to:', u.toString());
+        location.href = u.toString();
+      });
+    });
+
+    // 出題設定の開閉
+    document.getElementById('openSheet').addEventListener('click', openSheet);
+    document.getElementById('closeSheet').addEventListener('click', closeSheet);
+
+    function openSheet() {
+      SHEET.classList.remove('hidden');
+      requestAnimationFrame(() => SHEET.classList.add('open'));
+    }
+    
+    function closeSheet() {
+      const s = loadSettings();
+      s[cat] = def;
+      saveSettings(s); // 押した＝保存
+      SHEET.classList.remove('open');
+      setTimeout(() => SHEET.classList.add('hidden'), 180);
+    }
+
+    // モード選択（ハイライト）
+    document.querySelectorAll('.btn.mode').forEach(btn => {
+      btn.addEventListener('click', () => {
+        def.mode = btn.dataset.mode;
+        applyHighlight();
+      });
+    });
+
+    // 出題数選択（ハイライト）
+    document.querySelectorAll('.btn.count').forEach(btn => {
+      btn.addEventListener('click', () => {
+        def.count = parseInt(btn.dataset.count, 10);
+        applyHighlight();
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "categories": [
+    {
+      "id": "marketing",
+      "name": "マーケティング",
+      "location": "村",
+      "icon": "🏘️",
+      "description": "マーケティング戦略と実践"
+    },
+    {
+      "id": "sales",
+      "name": "新規事業",
+      "location": "研究所",
+      "icon": "🔬",
+      "description": "新規事業開発とイノベーション"
+    },
+    {
+      "id": "dx",
+      "name": "DX",
+      "location": "魔法塔",
+      "icon": "🗼",
+      "description": "デジタルトランスフォーメーション"
+    }
+  ]
+}

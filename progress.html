@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>CircuQuest - 進捗</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1 class="hud-title">CircuQuest</h1>
+    
+    <!-- 背景画像エリア -->
+    <div class="avatar-area" id="avatarArea">
+      <div class="background" id="background"></div>
+    </div>
+
+    <!-- Progress / Dashboard -->
+    <section class="dash container">
+
+      <!-- 1. Daily Goal -->
+      <div class="card goal">
+        <div class="goal-ring" id="goalRing">あと <span id="goalRemain">100</span> XP</div>
+        <div class="goal-sub">デイリー目標：<span id="goalTarget">100</span> XP</div>
+      </div>
+
+      <!-- 2. Next level -->
+      <div class="card next">
+        <div class="row between">
+          <div>Lv<span id="lvNow">1</span> → Lv<span id="lvNext">2</span> まで</div>
+          <div class="chip" id="nextTitle">次の称号：---</div>
+        </div>
+        <div class="bar"><div id="barFill"></div></div>
+        <div class="bar-text" id="barText">0 / 250 XP</div>
+      </div>
+
+      <!-- 3. Avatar + current title -->
+      <div class="card hero" id="heroCard">
+        <img id="avatar" class="avatar" alt="avatar" width="96" height="96">
+        <div class="hero-body">
+          <div class="hero-title">称号：<span id="curTitle">見習い冒険者</span></div>
+          <div class="hero-sub">Lv <span id="curLv">1</span> ・ <span id="curXp">0</span>/<span id="curNeed">250</span> XP</div>
+          <div class="mini-bar"><div id="miniFill"></div></div>
+        </div>
+      </div>
+
+      <!-- 4. Review CTA -->
+      <button class="btn primary wide" id="btnReview">
+        復習（本日: <span id="dueCount">0</span>）<span class="btn-hint" id="reviewHint"></span>
+      </button>
+
+      <!-- 5. Mini stats -->
+      <div class="grid4">
+        <div class="card sm"><div class="label">Streak</div><div id="vStreak">0日</div></div>
+        <div class="card sm"><div class="label">累計XP</div><div id="vTotalXp">0</div></div>
+        <div class="card sm"><div class="label">レベル</div><div id="vLevel">1</div></div>
+        <div class="card sm"><div class="label">直近正答率</div><div id="vAcc">--%</div></div>
+      </div>
+
+    </section>
+
+    <!-- 戻るボタン -->
+    <div style="margin-top:24px; text-align:center;">
+      <button class="btn" onclick="location.href='index.html'">ホームに戻る</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { getStats, tickDaily } from './scripts/xp.js';
+    import { getDueCount } from './scripts/srs.js';
+
+    tickDaily();
+
+    // 1) 称号/アバターは静的配列に（fetch不要）
+    const TITLES = [
+      { level:1,  title:'見習い冒険者' },
+      { level:3,  title:'駆け出しマーケター' },
+      { level:5,  title:'新規事業の開拓者' },
+      { level:10, title:'DXの賢者' },
+      { level:20, title:'百戦錬磨の勇者' },
+      { level:30, title:'伝説のビジネスマスター' },
+    ];
+    const AVATARS = [
+      {min:1,max:2,  file:'./assets/avatars/v1_villager.png'},
+      {min:3,max:4,  file:'./assets/avatars/v2_adventurer.png'},
+      {min:5,max:9,  file:'./assets/avatars/v3_knight.png'},
+      {min:10,max:19,file:'./assets/avatars/v4_mage.png'},
+      {min:20,max:29,file:'./assets/avatars/v5_hero.png'},
+      {min:30,max:999,file:'./assets/avatars/v6_legend.png'},
+    ];
+    const titleFor = (lv)=> TITLES.filter(t=>lv>=t.level).slice(-1)[0]?.title || '---';
+    const avatarSrc = (lv)=> (AVATARS.find(a=>lv>=a.min && lv<=a.max)||AVATARS[0]).file;
+    
+    // 背景画像設定
+    const BACKGROUNDS = [
+      {min:1,max:4,  file:'./assets/backgrounds/grassland.png', class:'bg-grassland'},
+      {min:5,max:9,  file:'./assets/backgrounds/forest.png', class:'bg-forest'},
+      {min:10,max:19,file:'./assets/backgrounds/town.png', class:'bg-town'},
+      {min:20,max:999,file:'./assets/backgrounds/castle.png', class:'bg-castle'},
+    ];
+    const backgroundClass = (level) => {
+      const b = BACKGROUNDS.find(x=>level>=x.min && level<=x.max) || BACKGROUNDS[0];
+      return b.class;
+    };
+    const backgroundSrc = (level) => {
+      const b = BACKGROUNDS.find(x=>level>=x.min && level<=x.max) || BACKGROUNDS[0];
+      return b.file;
+    };
+
+    // レベルアップアニメーション
+    function playLevelUpAnimation(){
+      const heroCard = document.getElementById('heroCard');
+      heroCard.classList.add('level-up');
+      setTimeout(() => {
+        heroCard.classList.remove('level-up');
+      }, 2000);
+    }
+    
+    // 背景画像の設定
+    function setupBackground(level) {
+      const backgroundEl = document.getElementById('background');
+      const bgSrc = backgroundSrc(level);
+      console.log('Progress background source:', bgSrc);
+      
+      backgroundEl.style.backgroundImage = `url('${bgSrc}')`;
+      backgroundEl.style.backgroundSize = 'cover';
+      backgroundEl.style.backgroundPosition = 'center';
+      backgroundEl.style.backgroundRepeat = 'no-repeat';
+      backgroundEl.className = `background ${backgroundClass(level)}`;
+    }
+    
+    // アバター進化演出
+    function playEvolutionAnimation(oldLevel, newLevel){
+      const avatar = document.getElementById('avatar');
+      const oldAvatar = avatarSrc(oldLevel);
+      const newAvatar = avatarSrc(newLevel);
+      
+      if(oldAvatar !== newAvatar){
+        avatar.style.filter = 'brightness(1.5) blur(2px)';
+        setTimeout(() => {
+          avatar.src = newAvatar;
+          avatar.style.filter = 'brightness(1.2)';
+          setTimeout(() => {
+            avatar.style.filter = 'none';
+          }, 500);
+        }, 300);
+      }
+    }
+
+    (function render(){
+      const st = getStats(); // xp.js で {todayXp, goalXp, level, xp, needForNext, streakDays, totalXp, recentAcc, lastCat,lastLevel} を返すようにしてください
+      
+      // 背景画像の設定
+      setupBackground(st.level);
+
+      // 1. Daily goal
+      const remain = Math.max(0, (st.goalXp||100) - (st.todayXp||0));
+      document.getElementById('goalRemain').textContent = remain;
+      document.getElementById('goalTarget').textContent = st.goalXp || 100;
+
+      // 2. 次レベルまで
+      const pct = Math.min(100, Math.round((st.xp / st.needForNext) * 100));
+      document.getElementById('barFill').style.width = pct + '%';
+      document.getElementById('barText').textContent = `${st.xp} / ${st.needForNext} XP`;
+      document.getElementById('lvNow').textContent  = st.level;
+      document.getElementById('lvNext').textContent = st.level + 1;
+      document.getElementById('nextTitle').textContent = `次の称号：${titleFor(st.level+1)}`;
+
+      // 3. アバター+現在称号
+      const oldLevel = parseInt(localStorage.getItem('cq.lastLevel') || '1');
+      document.getElementById('avatar').src = avatarSrc(st.level);
+      document.getElementById('curTitle').textContent= titleFor(st.level);
+      document.getElementById('curLv').textContent  = st.level;
+      document.getElementById('curXp').textContent  = st.xp;
+      document.getElementById('curNeed').textContent= st.needForNext;
+      document.getElementById('miniFill').style.width = pct + '%';
+
+      // レベルアップアニメーション
+      const justLeveledUp = localStorage.getItem('cq.justLeveledUp') === 'true';
+      if(st.level > oldLevel || justLeveledUp){
+        playLevelUpAnimation();
+        playEvolutionAnimation(oldLevel, st.level);
+        localStorage.removeItem('cq.justLeveledUp'); // フラグをクリア
+      }
+      
+      // 現在のレベルを保存
+      localStorage.setItem('cq.lastLevel', st.level.toString());
+
+      // 4. 復習CTA
+      const cat = st.lastCat || localStorage.getItem('cq.lastCat') || 'marketing';
+      const lvl = st.lastLevel || localStorage.getItem('cq.lastLevel') || 'beginner';
+      const due = getDueCount(cat, lvl);
+      document.getElementById('dueCount').textContent = due;
+      const hint = `（${cat} / ${lvl}）`;
+      document.getElementById('reviewHint').textContent = hint;
+
+      const btn = document.getElementById('btnReview');
+      if(due <= 0){ btn.classList.add('disabled'); }
+      btn.addEventListener('click', ()=>{
+        if(due <= 0) return;
+        const u = new URL('./quiz.html', location.href);
+        u.searchParams.set('category', cat);
+        u.searchParams.set('level', lvl);
+        u.searchParams.set('mode', 'review');
+        u.searchParams.set('count', '10');
+        location.href = u;
+      });
+
+      // 5. ミニ統計
+      document.getElementById('vStreak').textContent   = `${st.streakDays||0}日`;
+      document.getElementById('vTotalXp').textContent  = st.totalXp ?? (st.level* (st.needForNext||250) + st.xp);
+      document.getElementById('vLevel').textContent    = st.level;
+      document.getElementById('vAcc').textContent      = st.recentAcc != null ? `${st.recentAcc}%` : '--%';
+    })();
+  </script>
+</body>
+</html>

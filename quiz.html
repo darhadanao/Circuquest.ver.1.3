@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>CircuQuest - クイズ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1 class="hud-title">CircuQuest</h1>
+
+    <!-- カテゴリ情報 -->
+    <div class="card">
+      <div class="user-info">
+        <div>
+          <strong>カテゴリ:</strong> <span id="category-display">-</span>
+      </div>
+        <div>
+          <strong>レベル:</strong> <span id="level-display">-</span>
+    </div>
+        <div>
+          <strong>出題数:</strong> <span id="count-display">-</span>
+    </div>
+      </div>
+    </div>
+
+    <!-- 問題表示エリア -->
+    <div id="question-container" class="card question-container" style="display: none;">
+      <div class="progress-container">
+        <div class="progress-bar">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <div class="progress-text" id="progress-text">問題 1 / 10</div>
+      </div>
+      
+      <div class="question-text" id="question-text">
+        問題文がここに表示されます
+      </div>
+      
+      <div class="options-grid" id="options-container">
+        <!-- 選択肢がここに動的に生成されます -->
+      </div>
+      
+      <div id="feedback" class="feedback" style="display: none;"></div>
+    </div>
+
+    <!-- ローディング表示 -->
+    <div id="loading" class="loading">
+      <div class="loading-spinner"></div>
+      <p>問題を読み込み中...</p>
+    </div>
+
+    <!-- 結果表示 -->
+    <div id="result-container" class="card result-card" style="display: none;">
+      <h2 class="hud-title">クイズ結果</h2>
+      <div class="score-display" id="score-display">0 / 0</div>
+      <div id="result-details"></div>
+      <div class="nav-buttons">
+        <button class="btn" onclick="location.href='index.html'">ホームに戻る</button>
+        <button class="btn" onclick="location.href='progress.html'">進捗確認</button>
+        <button class="btn" onclick="location.reload()">もう一度挑戦</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/particles.js"></script>
+  <script src="./scripts/xp.js"></script>
+  <script type="module">
+    import { makeQueue, grade } from './scripts/srs.js';
+
+    // 定数
+    const NEXT_DELAY_MS = 2000;
+
+    // グローバル変数
+    let queue = [];
+    let currentQuestionIndex = 0;
+    let correctAnswers = 0;
+    let currentCategory = '';
+    let currentLevel = '';
+    let currentMode = 'normal';
+    let questionCount = 10;
+    let sessionCombo = 0;
+    let user = '冒険者';
+    let KEY = '';
+
+    // 日跨ぎ処理
+    if (typeof tickDaily === 'function') {
+      tickDaily();
+    } else {
+      console.warn('tickDaily function not available');
+    }
+
+    // パラメータ処理
+    const params = new URLSearchParams(location.search);
+    currentCategory = params.get('category') || 'marketing';
+    currentLevel = params.get('level') || 'beginner';
+    currentMode = params.get('mode') || 'normal';
+    questionCount = Math.max(1, parseInt(params.get('count') || '10', 10)); // デフォルト10
+    KEY = `${currentCategory}|${currentLevel}`;
+    
+    // デバッグ情報
+    console.log('URL Parameters:', {
+      category: currentCategory,
+      level: currentLevel,
+      mode: currentMode,
+      count: questionCount,
+      key: KEY
+    });
+
+    // ユーザーデータ管理
+    class UserData {
+      constructor() {
+        this.storageKey = 'circuquest_user_data';
+        this.loadData();
+      }
+
+      loadData() {
+        const saved = localStorage.getItem(this.storageKey);
+        if (saved) {
+          const data = JSON.parse(saved);
+          this.data = {
+            ...data,
+            clearedQuestions: new Set(data.clearedQuestions || []),
+            categoryProgress: {
+              marketing: { ...data.categoryProgress.marketing, questions: new Set(data.categoryProgress.marketing.questions || []) },
+              sales: { ...data.categoryProgress.sales, questions: new Set(data.categoryProgress.sales.questions || []) },
+              dx: { ...data.categoryProgress.dx, questions: new Set(data.categoryProgress.dx.questions || []) }
+            }
+          };
+        } else {
+          this.data = {
+            name: '冒険者',
+            level: 1,
+            exp: 0,
+            totalCorrect: 0,
+            totalAttempts: 0,
+            clearedQuestions: new Set(),
+            categoryProgress: {
+              marketing: { correct: 0, total: 0, questions: new Set() },
+              sales: { correct: 0, total: 0, questions: new Set() },
+              dx: { correct: 0, total: 0, questions: new Set() }
+            },
+            titles: ['初心者冒険者'],
+            currentTitle: '初心者冒険者'
+          };
+        }
+      }
+
+      saveData() {
+        const saveData = {
+          ...this.data,
+          clearedQuestions: Array.from(this.data.clearedQuestions),
+          categoryProgress: {
+            marketing: { ...this.data.categoryProgress.marketing, questions: Array.from(this.data.categoryProgress.marketing.questions) },
+            sales: { ...this.data.categoryProgress.sales, questions: Array.from(this.data.categoryProgress.sales.questions) },
+            dx: { ...this.data.categoryProgress.dx, questions: Array.from(this.data.categoryProgress.dx.questions) }
+          }
+        };
+        localStorage.setItem(this.storageKey, JSON.stringify(saveData));
+      }
+
+      recordAnswer(category, questionId, isCorrect) {
+        this.data.totalCorrect += isCorrect ? 1 : 0;
+        
+        if (isCorrect) {
+          this.data.clearedQuestions.add(questionId);
+          this.data.categoryProgress[category].questions.add(questionId);
+          this.data.categoryProgress[category].correct++;
+        }
+        
+        this.data.categoryProgress[category].total++;
+        this.data.totalAttempts++;
+        this.saveData();
+      }
+    }
+
+    const userData = new UserData();
+
+    // 問題プール読み込み → modeに応じて出題配列を作る
+    async function loadQuestionSet() {
+      try {
+        console.log('=== loadQuestionSet 開始 ===');
+        console.log('Functions available:', { 
+          makeQueue: typeof makeQueue, 
+          gainXP: typeof gainXP, 
+          tickDaily: typeof tickDaily 
+        });
+        
+        const file = (currentCategory === 'marketing') ? './assets/data/marketing_questions.json'
+                   : (currentCategory === 'sales') ? './assets/data/sales_questions.json'
+                   : (currentCategory === 'dx') ? './assets/data/dx_questions.json'
+                   : './questions.json';
+
+        console.log('Loading file:', file);
+        console.log('Current URL:', window.location.href);
+        
+        const res = await fetch(file, {
+          cache: 'no-store',
+          method: 'GET',
+          headers: {
+            'Accept': 'application/json'
+          }
+        });
+        
+        console.log('Fetch response status:', res.status);
+        console.log('Fetch response ok:', res.ok);
+        
+        if (!res.ok) {
+          throw new Error(`HTTP error! status: ${res.status} - ${res.statusText}`);
+        }
+        
+        const data = await res.json();
+        console.log('Loaded data:', data);
+        
+        let pool = [];
+        if (data.levels && data.levels[currentLevel]) {
+          // 新しい形式（marketing_questions.json）
+          pool = data.levels[currentLevel];
+        } else if (Array.isArray(data)) {
+          // 既存形式（questions.json）
+          const categoryMap = {
+            'marketing': 'マーケティング',
+            'sales': '新規事業',
+            'dx': 'DX'
+          };
+          const levelMap = {
+            'beginner': '初級',
+            'intermediate': '中級',
+            'advanced': '上級'
+          };
+          
+          pool = data.filter(q => 
+            q.stage === categoryMap[currentCategory] && 
+            q.level === levelMap[currentLevel]
+          );
+        }
+        console.log('Question pool:', pool.length, 'questions');
+        console.log('Pool sample:', pool.slice(0, 3).map(q => ({ id: q.id, question: q.question.substring(0, 50) + '...' })));
+        
+        if (pool.length === 0) {
+          throw new Error('問題プールが空です');
+        }
+        
+        // 問題数を利用可能な問題数に調整
+        const availableCount = Math.min(questionCount, pool.length);
+        console.log('Available questions:', availableCount, 'out of', questionCount, 'requested');
+        console.log('Total questions in pool:', pool.length);
+        
+        // SRSキューを作成
+        queue = makeQueue({ 
+          cat: currentCategory, 
+          level: currentLevel, 
+          pool, 
+          mode: currentMode, 
+          take: availableCount 
+        });
+        console.log('Created queue:', queue);
+        
+        return queue;
+      } catch (error) {
+        console.error('loadQuestionSet error:', error);
+        throw error;
+      }
+    }
+
+    function sampleRandom(arr, n) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a.slice(0, Math.min(n, a.length));
+    }
+
+    function getWrongIds(key) {
+      try {
+        const s = JSON.parse(localStorage.getItem('cq.progress') || '{}');
+        return (s.wrong && s.wrong[key]) || [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function setWrongIds(key, ids) {
+      const s = JSON.parse(localStorage.getItem('cq.progress') || '{}');
+      s.wrong = s.wrong || {};
+      s.wrong[key] = Array.from(new Set(ids)).slice(0, 100);
+      localStorage.setItem('cq.progress', JSON.stringify(s));
+    }
+
+    // 誤答記録
+    function recordAnswer(questionId, isCorrect) {
+      const s = JSON.parse(localStorage.getItem('cq.progress') || '{}');
+      s.wrong = s.wrong || {};
+      const key = KEY;
+      const arr = s.wrong[key] ? new Set(s.wrong[key]) : new Set();
+
+      if (isCorrect) {
+        arr.delete(questionId);       // 正解なら誤答リストから除去
+      } else {
+        arr.add(questionId);          // 誤答なら追加（重複なし）
+      }
+      s.wrong[key] = Array.from(arr).slice(0, 100);
+      
+      // stats も更新（正解時は増加、不正解時は減少）
+      s.stats = s.stats || {correct: 0, cleared: 0, accuracy: 0, level: 1};
+      
+      if (isCorrect) {
+        // 正解時：既に正解済みかチェック（重複カウントを防ぐ）
+        const correctAnswers = JSON.parse(localStorage.getItem('cq.correctAnswers') || '{}');
+        const levelKey = `${currentCategory}|${currentLevel}`;
+        const wasAlreadyCorrect = correctAnswers[levelKey] && correctAnswers[levelKey].includes(questionId);
+        
+        if (!wasAlreadyCorrect) {
+          s.stats.correct = (s.stats.correct || 0) + 1;
+          s.stats.cleared = (s.stats.cleared || 0) + 1;
+        }
+      } else {
+        // 不正解時：正解カウントを減少（最小値0）
+        s.stats.correct = Math.max(0, (s.stats.correct || 0) - 1);
+      }
+      
+      s.stats.accuracy = s.stats.correct > 0 ? Math.round((s.stats.correct / (s.stats.correct + (s.stats.cleared || 0))) * 100) : 0;
+      localStorage.setItem('cq.progress', JSON.stringify(s));
+    }
+
+    // カテゴリ情報を表示
+    function updateCategoryInfo() {
+      const categoryNames = {
+        'marketing': 'マーケティング',
+        'sales': '新規事業',
+        'dx': 'DX'
+      };
+      
+      document.getElementById('category-display').textContent = categoryNames[currentCategory] || currentCategory;
+      document.getElementById('level-display').textContent = currentLevel;
+      document.getElementById('count-display').textContent = queue ? `${queue.length}問` : '0問';
+    }
+
+    // 問題を読み込み
+    async function loadQuestions() {
+      try {
+        console.log('=== 問題読み込み開始 ===');
+        console.log('現在のパラメータ:', {
+          category: currentCategory,
+          level: currentLevel,
+          mode: currentMode,
+          count: questionCount
+        });
+        
+        await loadQuestionSet(); // queueはloadQuestionSet内で設定される
+        
+        if (queue.length === 0) {
+          throw new Error('問題の読み込みに失敗しました');
+        }
+        
+        console.log('Successfully loaded', queue.length, 'questions');
+        console.log('最初の問題:', queue[0]);
+        return true;
+      } catch (error) {
+        console.error('=== 問題読み込みエラー ===');
+        console.error('エラー詳細:', error);
+        console.error('エラースタック:', error.stack);
+        
+        // エラーメッセージを表示
+        const loadingElement = document.getElementById('loading');
+        if (loadingElement) {
+          loadingElement.innerHTML = `
+            <div class="card">
+              <p>問題の読み込みに失敗しました。</p>
+              <p style="color: var(--muted); font-size: 0.9rem;">エラー: ${error.message}</p>
+              <p style="color: var(--muted); font-size: 0.8rem;">詳細: ${error.stack || '詳細情報なし'}</p>
+              <button class="btn" onclick="location.href='index.html'">ホームに戻る</button>
+              <button class="btn" onclick="location.reload()" style="margin-top: 8px;">再読み込み</button>
+            </div>
+          `;
+        }
+        
+        return false;
+      }
+    }
+
+    // 問題を表示
+    function displayQuestion() {
+      if (currentQuestionIndex >= queue.length) {
+        showResult();
+        return;
+      }
+
+      const question = queue[currentQuestionIndex];
+      document.getElementById('question-text').textContent = question.question;
+      
+      // 進捗バーを更新
+              const progress = ((currentQuestionIndex + 1) / queue.length) * 100;
+      document.getElementById('progress-fill').style.width = `${progress}%`;
+      document.getElementById('progress-text').textContent = `問題 ${currentQuestionIndex + 1} / ${queue.length}`;
+
+      // 選択肢を生成
+      const optionsContainer = document.getElementById('options-container');
+      optionsContainer.innerHTML = '';
+      
+      // 新旧両方の形式に対応
+      const options = [...(question.choices || question.options || [])];
+      options.sort(() => Math.random() - 0.5); // 選択肢をシャッフル
+      
+      options.forEach((option, index) => {
+        const button = document.createElement('button');
+        button.className = 'option-btn';
+        button.textContent = option;
+        button.onclick = () => onAnswer(option, question);
+        optionsContainer.appendChild(button);
+      });
+
+      // フィードバックを非表示
+      document.getElementById('feedback').style.display = 'none';
+    }
+
+    // 回答処理
+    function onAnswer(selectedAnswer, question) {
+      // 新旧両方の形式に対応
+      const correctAnswer = question.answer || question.options[question.answerIndex];
+      const isCorrect = selectedAnswer === correctAnswer;
+      
+      if (isCorrect) {
+        correctAnswers++;
+      }
+
+      // SRS更新
+      const st = grade({ 
+        cat: currentCategory, 
+        level: currentLevel, 
+        id: question.id || question.quizId, 
+        correct: isCorrect 
+      });
+
+      // コンボ/XP
+      sessionCombo = isCorrect ? (sessionCombo + 1) : 0;
+      const finishedAllDue = false; // セッション終了時やDue件数0になった瞬間でtrueにする運用
+      const res = typeof gainXP === 'function' ? gainXP({
+        isCorrect,
+        isDue: Date.now() >= st.dueAt,
+        sessionCombo,
+        completedDailyGoalBefore: false,
+        finishedAllDue
+      }) : { added: 0, leveledUp: false, level: 1, todayXp: 0, goalXp: 100 };
+      
+      // レベルアップ検出
+      if(res.leveledUp){
+        console.log('Level up! New level:', res.level);
+        // レベルアップフラグを設定（進捗画面でアニメーション再生用）
+        localStorage.setItem('cq.justLeveledUp', 'true');
+      }
+      
+      // 正解時のアニメーション（ホーム画面で再生）
+      if(isCorrect){
+        localStorage.setItem('cq.justCorrect', 'true');
+        // XP獲得時のパーティクル効果
+        triggerXpParticles();
+      }
+
+      // ユーザーデータに記録
+      userData.recordAnswer(currentCategory, question.id || question.quizId, isCorrect);
+      
+      // 正解・誤答記録
+      recordAnswer(question.id || question.quizId, isCorrect);
+      
+      // 正解データの管理（正解時は追加、不正解時は削除）
+      const correctAnswers = JSON.parse(localStorage.getItem('cq.correctAnswers') || '{}');
+      const levelKey = `${currentCategory}|${currentLevel}`;
+      if (!correctAnswers[levelKey]) {
+        correctAnswers[levelKey] = [];
+      }
+      
+      if (isCorrect) {
+        // 正解時：重複を避けて正解問題IDを追加
+        const wasAlreadyCorrect = correctAnswers[levelKey].includes(question.id || question.quizId);
+        if (!wasAlreadyCorrect) {
+          correctAnswers[levelKey].push(question.id || question.quizId);
+          console.log('新しい正解を記録:', question.id || question.quizId);
+        } else {
+          console.log('既に正解済みの問題:', question.id || question.quizId);
+        }
+      } else {
+        // 不正解時：正解リストから削除
+        const wasCorrect = correctAnswers[levelKey].includes(question.id || question.quizId);
+        if (wasCorrect) {
+          correctAnswers[levelKey] = correctAnswers[levelKey].filter(id => id !== (question.id || question.quizId));
+          console.log('不正解により正解リストから削除:', question.id || question.quizId);
+        } else {
+          console.log('不正解（元々正解していない問題）:', question.id || question.quizId);
+        }
+      }
+      
+      localStorage.setItem('cq.correctAnswers', JSON.stringify(correctAnswers));
+
+      // 選択肢を無効化
+      const optionButtons = document.querySelectorAll('.option-btn');
+      optionButtons.forEach(btn => {
+        btn.disabled = true;
+        if (btn.textContent === correctAnswer) {
+          btn.classList.add('correct');
+        } else if (btn.textContent === selectedAnswer && !isCorrect) {
+          btn.classList.add('incorrect');
+        }
+      });
+
+      // フィードバック表示
+      const feedback = document.getElementById('feedback');
+      feedback.textContent = isCorrect ? '正解！' : `不正解。正解は「${correctAnswer}」です。`;
+      feedback.className = `feedback ${isCorrect ? 'correct' : 'incorrect'}`;
+      feedback.style.display = 'block';
+
+      // 説明があれば表示
+      if (question.explanation) {
+        const explanation = document.createElement('div');
+        explanation.style.marginTop = '10px';
+        explanation.style.fontSize = '0.9rem';
+        explanation.style.color = 'var(--muted)';
+        explanation.textContent = question.explanation;
+        feedback.appendChild(explanation);
+      }
+
+      // 次の問題へ
+      setTimeout(() => {
+        currentQuestionIndex++;
+        if (currentQuestionIndex < queue.length) {
+          displayQuestion();
+        } else {
+          // セッション終了演出（レベルアップならモーダルなど）
+          if (res.leveledUp) {
+            // showLevelUp(res.level)
+            console.log('Level up! New level:', res.level);
+          }
+          showResult();
+        }
+      }, NEXT_DELAY_MS);
+    }
+
+    // 結果表示
+    function showResult() {
+      document.getElementById('question-container').style.display = 'none';
+      document.getElementById('loading').style.display = 'none';
+      
+      const resultContainer = document.getElementById('result-container');
+      const scoreDisplay = document.getElementById('score-display');
+      const resultDetails = document.getElementById('result-details');
+      
+      scoreDisplay.textContent = `${correctAnswers} / ${queue.length}`;
+      
+      const accuracy = Math.round((correctAnswers / queue.length) * 100);
+      resultDetails.innerHTML = `
+        <p>正答率: ${accuracy}%</p>
+        <p>正解数: ${correctAnswers}問</p>
+        <p>総問題数: ${queue.length}問</p>
+      `;
+      
+      resultContainer.style.display = 'block';
+    }
+
+    // アプリケーション開始
+    async function startApp() {
+      const success = await loadQuestions();
+      if (success) {
+        updateCategoryInfo(); // 問題読み込み後に更新
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('question-container').style.display = 'block';
+        displayQuestion();
+      }
+      // エラー時はloadQuestions内でエラーメッセージを表示
+    }
+
+    // ページ読み込み時に開始
+    window.addEventListener('load', () => {
+      startApp();
+      initParticleSystem();
+    });
+  </script>
+</body>
+</html>

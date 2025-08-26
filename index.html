@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>CircuQuest - ホーム</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1 class="hud-title">CircuQuest</h1>
+
+    <!-- 背景画像 -->
+    <div class="background-container">
+      <div class="background-image" id="backgroundImage"></div>
+      <canvas id="particlesCanvas" class="particles-canvas"></canvas>
+    </div>
+
+    <!-- ショップリンク -->
+    <a id="shopLink" class="shop-link" title="スターは見た目アイテムの解放に使えます。">⭐ <span id="starBalance">0</span></a>
+
+    <!-- ヒーロー領域 -->
+    <section class="hero">
+      <div class="hero-top">
+        <div class="daily-goal">今日の目標 <strong id="goalXp">100</strong> XP</div>
+        <div class="streak">🔥 <span id="streakDays">0</span> 日</div>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-header">
+          <div class="progress-left">
+            <div class="goal-text">今日の目標 XP: <span id="todayXpText">0 / 100 XP</span></div>
+            <div class="goal-hint" id="goalHint">あと 100 XP で目標達成！</div>
+          </div>
+          <div class="progress-right">
+            <div class="next-title">
+              次の称号：<strong id="nextTitleName">見習い冒険者</strong>
+              <img class="hero-avatar" id="heroAvatar" src="./assets/avatars/v1_villager.png" alt="アバター">
+            </div>
+            <div class="xp-to-next">あと <strong id="xpToNext">100</strong> XP でレベルアップ</div>
+          </div>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" id="todayFill" style="width:0%"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="actions">
+      <button id="btnContinue" class="btn primary" disabled>
+        つづきを始める <small id="continueMeta"></small>
+      </button>
+      <div id="firstTimeGuide" class="first-time-guide" style="display:none;">
+        カテゴリを選んで冒険を始めよう！
+      </div>
+      <div class="quick-pills" id="quickPills">
+        <!-- 例: <button class="pill" data-cat="marketing" data-level="beginner">マーケ / 初級</button> -->
+      </div>
+      <button id="btnReview" class="btn ghost" style="display:none;">
+        復習（本日：<span id="reviewCount">0</span>件）
+      </button>
+    </section>
+
+    <!-- カテゴリ領域 -->
+    <section class="categories">
+      <button class="cat" data-id="marketing">マーケティング</button>
+      <button class="cat" data-id="sales">新規事業</button>
+      <button class="cat" data-id="dx">DX</button>
+    </section>
+  </div>
+
+      <script src="./js/particles.js"></script>
+      <script src="./scripts/xp.js"></script>
+  <script>
+    // アプリケーション初期化
+
+    // アバターと背景システム
+    const AVATARS = [
+      {min:1,max:2,  file:'./assets/avatars/v1_villager.png'},
+      {min:3,max:4,  file:'./assets/avatars/v2_adventurer.png'},
+      {min:5,max:9,  file:'./assets/avatars/v3_knight.png'},
+      {min:10,max:19,file:'./assets/avatars/v4_mage.png'},
+      {min:20,max:29,file:'./assets/avatars/v5_hero.png'},
+      {min:30,max:999,file:'./assets/avatars/v6_legend.png'},
+    ];
+    
+    const BACKGROUNDS = [
+      {min:1,max:4,  file:'./assets/backgrounds/grassland.png', class:'bg-grassland'},
+      {min:5,max:9,  file:'./assets/backgrounds/forest.png', class:'bg-forest'},
+      {min:10,max:19,file:'./assets/backgrounds/town.png', class:'bg-town'},
+      {min:20,max:999,file:'./assets/backgrounds/castle.png', class:'bg-castle'},
+    ];
+    
+    function avatarSrc(level){
+      const a = AVATARS.find(x=>level>=x.min && level<=x.max) || AVATARS[0];
+      return a.file;
+    }
+    
+    function backgroundClass(level){
+      const b = BACKGROUNDS.find(x=>level>=x.min && level<=x.max) || BACKGROUNDS[0];
+      return b.class;
+    }
+    
+    function backgroundSrc(level){
+      const b = BACKGROUNDS.find(x=>level>=x.min && level<=x.max) || BACKGROUNDS[0];
+      return b.file;
+    }
+    
+    // アバターアニメーション
+    let walkFrame = 0;
+    let walkInterval;
+    
+    function startWalkAnimation(){
+      const avatar = document.getElementById('homeAvatar');
+      walkInterval = setInterval(() => {
+        walkFrame = (walkFrame + 1) % 3;
+        avatar.style.transform = `translateX(${walkFrame * 2}px)`;
+      }, 300);
+    }
+    
+    function stopWalkAnimation(){
+      if(walkInterval) {
+        clearInterval(walkInterval);
+        walkInterval = null;
+      }
+    }
+    
+    function stepForward(){
+      const avatar = document.getElementById('homeAvatar');
+      const container = document.getElementById('avatarContainer');
+      
+      // 足元の光るエフェクト
+      container.classList.add('step-glow');
+      
+      // 一歩進むアニメーション
+      avatar.style.transform = 'translateX(8px)';
+      setTimeout(() => {
+        avatar.style.transform = 'translateX(0px)';
+        container.classList.remove('step-glow');
+      }, 200);
+    }
+    
+    function playEvolutionAnimation(){
+      const avatar = document.getElementById('homeAvatar');
+      const container = document.getElementById('avatarContainer');
+      
+      stopWalkAnimation();
+      container.classList.add('evolving');
+      
+      setTimeout(() => {
+        container.classList.remove('evolving');
+        startWalkAnimation();
+      }, 2000);
+    }
+
+
+
+    // ヘルパー関数
+    function $(selector) {
+      return document.querySelector(selector);
+    }
+
+    function $all(selector) {
+      return document.querySelectorAll(selector);
+    }
+
+    function load(key, defaultValue) {
+      try {
+        const item = localStorage.getItem(key);
+        return item ? JSON.parse(item) : defaultValue;
+      } catch (e) {
+        return defaultValue;
+      }
+    }
+
+    function save(key, value) {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+
+    // 状態管理
+    const LS = {
+      settings: 'cq.settings',           // { mode:'normal'|'mistakes', count:10|20|30|50, goalDaily:100 }
+      progress: 'cq.progress',           // { level, xpTotal, xpToday, streakDays, stars, nextTitle }
+      lastSession: 'cq.lastSession',     // { category:'marketing', level:'beginner' }
+      mistakes: 'cq.mistakes'            // { byCategory: { marketing:[...ids] ... } }
+    };
+
+    // 称号テーブル
+    const TITLES = [
+      {level:1,title:'見習い冒険者'},
+      {level:3,title:'駆け出しマーケター'},
+      {level:5,title:'営業の戦士'},
+      {level:10,title:'DXの賢者'},
+      {level:20,title:'百戦錬磨の勇者'},
+      {level:30,title:'伝説のビジネスマスター'}
+    ];
+
+    function getTitle(level) {
+      return TITLES.filter(t => level >= t.level).slice(-1)[0]?.title || '見習い冒険者';
+    }
+
+    function xpToNextLevel(progress) {
+      const baseXp = 250;
+      const levelXp = progress.level * baseXp;
+      return Math.max(0, levelXp - progress.xpTotal);
+    }
+
+    function labelCategory(category) {
+      const labels = { marketing: 'マーケティング', sales: '新規事業', dx: 'DX' };
+      return labels[category] || category;
+    }
+
+    function labelLevel(level) {
+      const labels = { beginner: '初級', intermediate: '中級', advanced: '上級' };
+      return labels[level] || level;
+    }
+
+    function getTodayMistakesCount() {
+      const mistakes = load(LS.mistakes, { byCategory: {} });
+      let count = 0;
+      Object.values(mistakes.byCategory).forEach(ids => {
+        count += ids.length;
+      });
+      return count;
+    }
+
+    function startQuiz(category, level) {
+      const settings = load(LS.settings, { mode: 'normal', count: 10 });
+      const u = new URL('./quiz.html', location.href);
+      u.searchParams.set('category', category);
+      u.searchParams.set('level', level);
+      u.searchParams.set('mode', settings.mode);
+      u.searchParams.set('count', settings.count);
+      location.href = u;
+    }
+
+    function startReview() {
+      const count = getTodayMistakesCount();
+      const u = new URL('./quiz.html', location.href);
+      u.searchParams.set('mode', 'mistakes');
+      u.searchParams.set('count', Math.min(count, 10));
+      location.href = u;
+    }
+
+    function openLevelSelect(category) {
+      const u = new URL('./level.html', location.href);
+      u.searchParams.set('category', category);
+      location.href = u;
+    }
+
+    // クイックピル生成
+    function renderQuickPills() {
+      const lastSession = load(LS.lastSession, null);
+      const wrap = $('#quickPills');
+      wrap.innerHTML = '';
+      
+      // 初回ユーザー（lastSessionがない場合）は1つだけ表示
+      if (!lastSession) {
+        const el = document.createElement('button');
+        el.className = 'pill recommended';
+        el.textContent = 'おすすめ：マーケティング初級から挑戦';
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('aria-label', 'マーケティング初級から挑戦');
+        el.onclick = () => {
+          save(LS.lastSession, {category: 'marketing', level: 'beginner'});
+          startQuiz('marketing', 'beginner');
+        };
+        wrap.appendChild(el);
+      } else {
+        // 2回目以降は最後に選んだカテゴリを表示
+        const el = document.createElement('button');
+        el.className = 'pill';
+        el.textContent = `${labelCategory(lastSession.category)} / ${labelLevel(lastSession.level)}`;
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('aria-label', `${labelCategory(lastSession.category)} / ${labelLevel(lastSession.level)}を続ける`);
+        el.onclick = () => {
+          startQuiz(lastSession.category, lastSession.level);
+        };
+        wrap.appendChild(el);
+      }
+    }
+
+    // メイン初期化
+    function initHome() {
+      // XPシステムの日次処理
+      tickDaily();
+      
+      // XPシステムから統計データを取得
+      const stats = getStats();
+      console.log('XP Stats loaded:', stats);
+      
+      // デフォルト値で初期化（NaN/undefined対策）
+      const defaultProgress = { 
+        level: stats.level || 1, 
+        xpTotal: stats.xp || 0, 
+        xpToday: stats.todayXp || 0, 
+        streakDays: stats.streakDays || 0, 
+        stars: 0, 
+        nextTitle: '見習い冒険者' 
+      };
+      const defaultSettings = { 
+        mode: 'normal', 
+        count: 10, 
+        goalDaily: stats.goalXp || 100 
+      };
+
+      const prog = load(LS.progress, defaultProgress);
+      const set = load(LS.settings, defaultSettings);
+
+      // 確実にデフォルト値を設定
+      const progress = {
+        level: prog.level || 1,
+        xpTotal: prog.xpTotal || 0,
+        xpToday: prog.xpToday || 0,
+        streakDays: prog.streakDays || 0,
+        stars: prog.stars || 0,
+        nextTitle: prog.nextTitle || '見習い冒険者'
+      };
+      const settings = {
+        mode: set.mode || 'normal',
+        count: set.count || 10,
+        goalDaily: set.goalDaily || 100
+      };
+
+      // 保存して確実に初期化
+      save(LS.progress, progress);
+      save(LS.settings, settings);
+
+      // 背景画像とアバター設定
+      const backgroundImage = $('#backgroundImage');
+      const heroAvatar = $('#heroAvatar');
+      const oldLevel = parseInt(localStorage.getItem('cq.lastLevel') || '1');
+      const oldXpToday = parseInt(localStorage.getItem('cq.lastXpToday') || '0');
+      
+      // レベルに応じた背景画像設定
+      function getBackgroundImage(level) {
+        if (level >= 20) return './assets/backgrounds/castle.png';
+        if (level >= 10) return './assets/backgrounds/town.png';
+        if (level >= 5) return './assets/backgrounds/forest.png';
+        return './assets/backgrounds/grassland.png';
+      }
+      
+      // レベルに応じたアバター画像設定
+      function getAvatarImage(level) {
+        if (level >= 25) return './assets/avatars/v6_legend.png';
+        if (level >= 20) return './assets/avatars/v5_hero.png';
+        if (level >= 15) return './assets/avatars/v4_knight.png';
+        if (level >= 10) return './assets/avatars/v3_warrior.png';
+        if (level >= 5) return './assets/avatars/v2_adventurer.png';
+        return './assets/avatars/v1_villager.png';
+      }
+      
+      // 背景画像切り替え（フェードアニメーション付き）
+      const newBackground = getBackgroundImage(progress.level);
+      const currentBackground = backgroundImage.style.backgroundImage;
+      
+      if (currentBackground && currentBackground !== `url('${newBackground}')`) {
+        // フェードアウト
+        backgroundImage.classList.add('fade-out');
+        setTimeout(() => {
+          backgroundImage.style.backgroundImage = `url('${newBackground}')`;
+          backgroundImage.classList.remove('fade-out');
+        }, 400);
+      } else if (!currentBackground) {
+        // 初回設定
+        backgroundImage.style.backgroundImage = `url('${newBackground}')`;
+      }
+      
+      // アバター画像設定
+      const avatarImage = getAvatarImage(progress.level);
+      heroAvatar.src = avatarImage;
+      
+      // レベルアップアニメーション
+      if (progress.level > oldLevel) {
+        heroAvatar.classList.add('levelup');
+        triggerLevelupParticles();
+        setTimeout(() => {
+          heroAvatar.classList.remove('levelup');
+        }, 1500);
+        localStorage.setItem('cq.lastLevel', progress.level.toString());
+      }
+      
+      // 目標達成アニメーション
+      if (progress.xpToday >= settings.goalDaily && oldXpToday < settings.goalDaily) {
+        heroAvatar.classList.add('goal-achieved');
+        triggerXpParticles();
+        setTimeout(() => {
+          heroAvatar.classList.remove('goal-achieved');
+        }, 1000);
+      }
+      
+      localStorage.setItem('cq.lastXpToday', progress.xpToday.toString());
+
+      // ヒーロー表示
+      const pct = Math.min(100 * progress.xpToday / settings.goalDaily, 100);
+      console.log('Progress update:', { xpToday: progress.xpToday, goalDaily: settings.goalDaily, percentage: pct });
+      console.log('Stats from XP system:', stats);
+      
+      $('#todayFill').style.width = pct + '%';
+      $('#todayXpText').textContent = `${progress.xpToday} / ${settings.goalDaily} XP`;
+      $('#goalXp').textContent = settings.goalDaily;
+      $('#goalHint').textContent = `あと ${Math.max(0, settings.goalDaily - progress.xpToday)} XP で目標達成！`;
+      $('#nextTitleName').textContent = progress.nextTitle;
+      $('#xpToNext').textContent = stats.needForNext || xpToNextLevel(progress);
+      $('#streakDays').textContent = progress.streakDays;
+
+      // つづきボタン
+      const last = load(LS.lastSession, null);
+      const btn = $('#btnContinue');
+      const guide = $('#firstTimeGuide');
+      
+      if (last) {
+        btn.disabled = false;
+        $('#continueMeta').textContent = `（${labelCategory(last.category)}／${labelLevel(last.level)}）`;
+        btn.onclick = () => startQuiz(last.category, last.level);
+        guide.style.display = 'none';
+      } else {
+        btn.disabled = true;
+        $('#continueMeta').textContent = '';
+        guide.style.display = 'block';
+      }
+
+      // クイックピル
+      renderQuickPills();
+
+      // 復習ボタン
+      const reviewCount = getTodayMistakesCount();
+      if (reviewCount > 0) {
+        $('#reviewCount').textContent = reviewCount;
+        $('#btnReview').style.display = '';
+        $('#btnReview').onclick = startReview;
+      } else {
+        $('#btnReview').style.display = 'none';
+      }
+
+      // カテゴリ選択
+      $all('.cat').forEach(b => {
+        b.setAttribute('tabindex', '0');
+        b.setAttribute('aria-label', `${b.textContent}を選択`);
+        b.onclick = () => openLevelSelect(b.dataset.id);
+      });
+      
+      // プログレスバーの強制更新（デバッグ用）
+      setTimeout(() => {
+        const currentStats = getStats();
+        const currentPct = Math.min(100 * currentStats.todayXp / currentStats.goalXp, 100);
+        console.log('Force update progress bar:', { todayXp: currentStats.todayXp, goalXp: currentStats.goalXp, percentage: currentPct });
+        $('#todayFill').style.width = currentPct + '%';
+        $('#todayXpText').textContent = `${currentStats.todayXp} / ${currentStats.goalXp} XP`;
+      }, 1000);
+
+      // ショップリンク
+      const shopLink = $('#shopLink');
+      if (shopLink) {
+        shopLink.onclick = (e) => {
+          e.preventDefault();
+          alert('ショップ機能は準備中です');
+        };
+      }
+      
+      // テスト用：XPを追加する機能（開発中のみ）
+      if (progress.xpToday === 0) {
+        console.log('XP is 0, you can test by adding XP in browser console:');
+        console.log('// 方法1: 直接XPシステムに追加');
+        console.log('localStorage.setItem("cq.stats", JSON.stringify({xp:30, level:1, streakDays:0, todayXp:30, lastActiveAt:Date.now(), shields:0, totalXp:30}));');
+        console.log('// 方法2: ページをリロード');
+        console.log('location.reload();');
+        console.log('// 方法3: 直接関数を呼び出し');
+        console.log('gainXP({isCorrect: true, isDue: false, sessionCombo: 0, completedDailyGoalBefore: false, finishedAllDue: false});');
+        console.log('location.reload();');
+      }
+    }
+
+    // ページ読み込み時の初期化
+          document.addEventListener('DOMContentLoaded', () => {
+        initHome();
+        initParticleSystem();
+      });
+
+
+  </script>
+</body>
+</html>

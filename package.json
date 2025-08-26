@@ -1,0 +1,7 @@
+{
+  "name": "circuquest",
+  "private": true,
+  "scripts": {
+    "build:marketing:beginner": "node scripts/parseQuestions.js"
+  }
+}
